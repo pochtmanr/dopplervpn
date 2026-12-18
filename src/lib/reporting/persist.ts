@@ -11,6 +11,7 @@ import {
 import { importInvoiceHistory, type InvoiceReader } from "./import-history";
 import { invoiceEnvironment, type InvoiceRow } from "./map-evidence";
 import type { BalanceRow, MoneyDraft, MoneyStore, MoneyVault, StoredDocument } from "./money";
+import { readAllPages } from "./paged";
 import { formatUtcInstant, planObservation } from "./plan";
 import type {
   ApplyResult,
@@ -35,6 +36,7 @@ interface QueryBuilder extends PromiseLike<QueryResult<unknown>> {
   or(filters: string): QueryBuilder;
   order(column: string, options: { ascending: boolean }): QueryBuilder;
   limit(count: number): QueryBuilder;
+  range(from: number, to: number): QueryBuilder;
   maybeSingle(): Promise<QueryResult<Record<string, unknown>>>;
   insert(row: Record<string, unknown> | Array<Record<string, unknown>>): Promise<QueryResult<unknown>>;
   upsert(row: Record<string, unknown>): Promise<QueryResult<unknown>>;
@@ -232,6 +234,18 @@ export class SupabaseReportingStore implements ReportingStore, MoneyStore {
     return snapshot;
   }
 
+  /** Same watermark rule as createSnapshot, nothing written. */
+  async liveSnapshot(now: Date): Promise<Snapshot> {
+    const highWatermark = await this.highWatermark();
+    return {
+      snapshotId: `live.${highWatermark}.${formatUtcInstant(now).replace(/[-:]/g, "")}`,
+      environment: "production",
+      dataAsOf: formatUtcInstant(now),
+      highWatermark,
+      formulaVersion: FORMULA_VERSION,
+    };
+  }
+
   async getSnapshot(id: string): Promise<Snapshot | null> {
     const result = await this.supabase
       .from("reporting_snapshots")
@@ -249,14 +263,26 @@ export class SupabaseReportingStore implements ReportingStore, MoneyStore {
     };
   }
 
+  /** Every ledger row at or under the watermark, read in pages (see paged.ts). */
+  private async rowsAt(watermark: string): Promise<Array<{ body: FinanceRecord }>> {
+    try {
+      return await readAllPages<{ body: FinanceRecord }>((from, to) =>
+        this.supabase
+          .from("reporting_records")
+          .select("body")
+          .lte("change_sequence", watermark)
+          .order("change_sequence", { ascending: true })
+          .order("record_id", { ascending: true })
+          .order("revision", { ascending: true })
+          .range(from, to) as PromiseLike<{ data: Array<{ body: FinanceRecord }> | null; error: { message: string } | null }>,
+      );
+    } catch {
+      throw new Error("reporting_records_failed");
+    }
+  }
+
   async recordsAt(watermark: string): Promise<FinanceRecord[]> {
-    const result = await this.supabase
-      .from("reporting_records")
-      .select("body")
-      .lte("change_sequence", watermark);
-    const resolved = await result;
-    if (resolved.error) throw new Error("reporting_records_failed");
-    const rows = (resolved.data ?? []) as Array<{ body: FinanceRecord }>;
+    const rows = await this.rowsAt(watermark);
     const latest = new Map<string, FinanceRecord>();
     for (const row of rows) {
       const record = row.body;
@@ -268,13 +294,7 @@ export class SupabaseReportingStore implements ReportingStore, MoneyStore {
   }
 
   async revisionsAt(watermark: string): Promise<FinanceRecord[]> {
-    const result = await this.supabase
-      .from("reporting_records")
-      .select("body")
-      .lte("change_sequence", watermark);
-    const resolved = await result;
-    if (resolved.error) throw new Error("reporting_records_failed");
-    const rows = (resolved.data ?? []) as Array<{ body: FinanceRecord }>;
+    const rows = await this.rowsAt(watermark);
     return rows
       .map((row) => row.body)
       .filter((record) => BigInt(record.change_sequence) <= BigInt(watermark));

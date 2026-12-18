@@ -97,6 +97,16 @@ export class MemoryReportingStore {
     return snapshot;
   }
 
+  async liveSnapshot(now: Date): Promise<Snapshot> {
+    return {
+      snapshotId: `live.${this.seq.toString()}.${formatUtcInstant(now).replace(/[-:]/g, "")}`,
+      environment: "production",
+      dataAsOf: formatUtcInstant(now),
+      highWatermark: this.seq.toString(),
+      formulaVersion: FORMULA_VERSION,
+    };
+  }
+
   async getSnapshot(id: string): Promise<Snapshot | null> {
     return this.snapshots.get(id) ?? null;
   }

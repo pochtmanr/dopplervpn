@@ -19,6 +19,11 @@ export interface SummaryQuery {
   channel?: string;
   /** Payment methods to include; see money.ts inMethods. Omitted means all. */
   methods?: string[];
+  /**
+   * A one-off read (a page view): use the store's live snapshot, which is not
+   * stored, instead of minting a row in reporting_snapshots. Ignored with snapshotId.
+   */
+  ephemeral?: boolean;
 }
 
 export interface MetricValue {
@@ -107,7 +112,9 @@ export async function summarizeProduction(
   const now = query.now ?? new Date("2026-09-28T12:00:00Z");
   const snapshot = query.snapshotId
     ? await store.getSnapshot(query.snapshotId)
-    : await store.createSnapshot(now);
+    : query.ephemeral && store.liveSnapshot
+      ? await store.liveSnapshot(now)
+      : await store.createSnapshot(now);
   if (!snapshot) throw new Error("snapshot_not_found");
   const records = (await store.recordsAt(snapshot.highWatermark)).filter(
     (record) =>

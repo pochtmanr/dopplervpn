@@ -239,6 +239,11 @@ export interface ReportingStore {
   noteFailure(source: string, error: string): Promise<number>;
   resetFailures(source: string): Promise<void>;
   createSnapshot(now: Date): Promise<Snapshot>;
+  /**
+   * A snapshot of the ledger as it stands, built without storing it. For reads
+   * that will never be asked for again (a page view): `getSnapshot` cannot find it.
+   */
+  liveSnapshot?(now: Date): Promise<Snapshot>;
   getSnapshot(id: string): Promise<Snapshot | null>;
   recordsAt(watermark: string): Promise<FinanceRecord[]>;
   /** Every revision at or under the watermark, including superseded rows. */

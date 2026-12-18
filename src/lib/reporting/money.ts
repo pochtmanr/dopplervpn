@@ -257,6 +257,8 @@ export interface SnapshotQuery {
    * costs are not a payment method and always count. Omitted means all.
    */
   methods?: string[];
+  /** A page view: build the snapshot without storing it (see SummaryQuery.ephemeral). */
+  ephemeral?: boolean;
 }
 
 /** The payment method a ledger row belongs to, for the method filter. */
@@ -522,6 +524,7 @@ export class MoneyBook {
       source: query.source,
       channel: query.channel,
       methods: query.methods,
+      ephemeral: query.ephemeral,
     });
     const cacheKey = `${summary.snapshot_id}|${query.basis}|${query.from}|${query.to}|${query.source ?? ""}|${query.channel ?? ""}|${query.methods?.join(",") ?? "*"}`;
     const cached = this.frozen.get(cacheKey);
